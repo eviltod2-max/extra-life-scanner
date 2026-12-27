@@ -12,7 +12,7 @@
 <body><main>
 <header><h1>EXTRA LIFE</h1><p>Giving games a second life</p><h2>Live Scanner</h2></header>
 <section><div class="viewfinder"><video id="preview" autoplay muted playsinline></video><canvas id="display" aria-hidden="true"></canvas><div class="target" aria-hidden="true"><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i><i class="line"></i></div></div><p class="hint">Align barcode inside frame</p><div id="result" aria-live="polite">No barcode yet</div><button id="start">Start Scanning</button><button id="stop" disabled>Stop Scanning</button><p id="status" role="status" aria-live="polite">Ready. Tap Start Scanning.</p><p id="diagnostics"></p><div id="handoff"><label for="collectionUrl">Private collection web app URL</label><input id="collectionUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/.../exec"><button id="saveConnection">Save connection on this device</button><button id="sendBarcode" disabled>Send to Extra Life</button><p class="hint">After processing, use your browser’s Back button to return to the scanner.</p><p id="handoffStatus" role="status">Set your private collection URL to enable handoff.</p></div><h3>Session history</h3><ol id="history"></ol></section>
-<footer>BETA 5D.8E · Same-tab scanner handoff</footer>
+<footer>BETA 5D.8E.1 · Connection recovery</footer>
 </main><script>
 'use strict';
 const video=document.getElementById('preview');
@@ -34,14 +34,23 @@ function validConnection(raw){
 function validBarcode(code){return typeof code==='string'&&/^(?:[0-9]{12}|[0-9]{13})$/.test(code)&&Array.from(code).reverse().reduce((s,d,i)=>s+Number(d)*(i%2?3:1),0)%10===0;}
 function handoffUrl(raw,code){const u=validConnection(raw);if(!u||!validBarcode(code))return null;u.searchParams.set('scanTest','1');u.searchParams.set('barcode',code);return u.href;}
 function updateHandoff(){sendBarcode.disabled=!handoffUrl(collectionUrl.value,lastCode);}
-try{collectionUrl.value=localStorage.getItem(connectionKey)||'';}catch(e){}
+let activeConnection='';
+function restoreConnection(){
+ let u=validConnection(collectionUrl.value);
+ if(!u){try{u=validConnection(localStorage.getItem(connectionKey)||'');}catch(e){}}
+ if(!u)u=validConnection(activeConnection);
+ if(u){activeConnection=u.href;collectionUrl.value=u.href;handoffStatus.textContent='Private connection ready.';}
+ else{handoffStatus.textContent='Set your private collection URL to enable handoff.';}
+ updateHandoff();
+}
+restoreConnection();
 collectionUrl.addEventListener('input',updateHandoff);
-document.getElementById('saveConnection').addEventListener('click',()=>{const u=validConnection(collectionUrl.value);if(!u){handoffStatus.textContent='Enter a Google Apps Script web app URL ending in /exec.';return;}collectionUrl.value=u.href;try{localStorage.setItem(connectionKey,u.href);handoffStatus.textContent='Connection saved on this browser.';}catch(e){handoffStatus.textContent='Browser storage unavailable. Connection usable for this session only.';}updateHandoff();});
+document.getElementById('saveConnection').addEventListener('click',()=>{const u=validConnection(collectionUrl.value);if(!u){handoffStatus.textContent='Enter a Google Apps Script web app URL ending in /exec.';return;}collectionUrl.value=u.href;activeConnection=u.href;try{localStorage.setItem(connectionKey,u.href);handoffStatus.textContent='Connection saved on this browser.';}catch(e){handoffStatus.textContent='Browser storage unavailable. Connection usable for this session only.';}updateHandoff();});
 const sessionKey='extraLife.scannerSession.8E';
 function saveSession(){try{sessionStorage.setItem(sessionKey,JSON.stringify({lastCode,history:Array.from(history.children,x=>x.textContent).slice(0,30)}));}catch(e){}}
 function restoreSession(){try{const saved=JSON.parse(sessionStorage.getItem(sessionKey)||'null');if(!saved||!Array.isArray(saved.history))return;history.textContent='';for(const code of saved.history.slice(0,30)){if(!validBarcode(code))continue;const li=document.createElement('li');li.textContent=code;history.appendChild(li);}if(validBarcode(saved.lastCode)){lastCode=saved.lastCode;result.textContent=lastCode;}status.textContent='Session restored. Tap Start Scanning for the next game.';}catch(e){}}
 restoreSession();
-sendBarcode.addEventListener('click',()=>{const url=handoffUrl(collectionUrl.value,lastCode);if(!url)return;saveSession();wanted=false;release();status.textContent='Camera stopped. Tap Start Scanning when you return.';handoffStatus.textContent='Opening private preview in this tab. Use Back to return.';window.location.assign(url);});
+sendBarcode.addEventListener('click',()=>{if(!collectionUrl.value.trim())restoreConnection();const url=handoffUrl(collectionUrl.value,lastCode);if(!url){updateHandoff();handoffStatus.textContent='Valid connection and barcode required.';return;}activeConnection=validConnection(collectionUrl.value).href;saveSession();wanted=false;release();status.textContent='Camera stopped. Tap Start Scanning when you return.';handoffStatus.textContent='Opening private preview in this tab. Use Back to return.';window.location.assign(url);});
 updateHandoff();
    function decodeRetailLine(samples){
      const L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'];
@@ -125,5 +134,5 @@ document.addEventListener('visibilitychange',()=>{
  else if(wanted){connect();}
 });
 window.addEventListener('pagehide',release);
-window.addEventListener('pageshow',e=>{if(e.persisted&&wanted&&!document.hidden)connect();});
+window.addEventListener('pageshow',e=>{restoreConnection();if(e.persisted&&wanted&&!document.hidden)connect();});
 </script></body></html>
